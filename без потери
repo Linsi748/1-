@@ -1,0 +1,68 @@
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class InterferenceExample {
+
+    private static final int LIMIT = 100_000_000;
+
+    // Общий «выключатель»: как только кто-то из потоков превысит LIMIT — все останавливаются.
+    private final AtomicInteger stop = new AtomicInteger();
+
+    // НЕатомарный счётчик — специально, чтобы показать гонку данных (data race).
+    private int counter = 0;
+
+    boolean isFinished() {
+        return stop.incrementAndGet() > LIMIT;
+    }
+
+    // Не synchronized — именно поэтому возможны потери прибавлений.
+    void addCounter() {
+        counter++;
+    }
+
+    int getCounter() {
+        return counter;
+    }
+
+    void startExample() throws InterruptedException {
+        MyThread thread1 = new MyThread(this, "Поток-1");
+        MyThread thread2 = new MyThread(this, "Поток-2");
+
+        long start = System.currentTimeMillis();
+
+        thread1.start();
+        thread2.start();
+
+        thread1.join();
+        thread2.join();
+
+        long end = System.currentTimeMillis();
+
+        int actual = getCounter();
+        System.out.println("Ожидаемое количество: " + LIMIT);
+        System.out.println("Время работы: " + (end - start) + " мс");
+        System.out.println("Получилось: " + actual);
+        System.out.println("Потеряно прибавлений: " + (LIMIT - actual));
+    }
+
+    public static class MyThread extends Thread {
+
+        private final InterferenceExample example;
+
+        MyThread(InterferenceExample example, String name) {
+            super(name);
+            this.example = example;
+        }
+
+        @Override
+        public void run() {
+            while (!example.isFinished()) {
+                example.addCounter();
+            }
+        }
+    }
+
+    public static void main(String[] args) throws InterruptedException {
+        InterferenceExample example = new InterferenceExample();
+        example.startExample();
+    }
+}
