@@ -1,0 +1,62 @@
+import java.util.Scanner;
+
+public class Main {
+
+    private static final int K_BUY = 5;            // каждые 5 купленных дают +1 бесплатную
+    private static final int WRAPPERS_PER_CHOCO = 3; // 3 фантика = 1 шоколадка
+
+    public static int countChocolates(int budget, int price) {
+        // Шаг 1. Сколько шоколадок купили на все деньги
+        int bought = budget / price;
+
+        // Шаг 2. Бонус за покупки: каждые K_BUY купленных дают +1 бесплатную
+        int bonusForBought = bought / K_BUY;
+
+        // Шаг 3. Общее количество шоколадок на данный момент
+        int total = bought + bonusForBought;
+
+        // Шаг 4. Каждая съеденная шоколадка даёт 1 фантик
+        int wrappers = total;
+
+        // Шаг 5. Крутим цикл, пока фантиков хватает на обмен
+        while (wrappers >= WRAPPERS_PER_CHOCO) {
+            int freeFromWrappers = wrappers / WRAPPERS_PER_CHOCO;
+            total += freeFromWrappers;
+            // Обновляем фантики: остаток от обмена + фантики от новых шоколадок
+            wrappers = wrappers % WRAPPERS_PER_CHOCO + freeFromWrappers;
+        }
+
+        return total;
+    }
+
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+
+        System.out.print("Введи бюджет: ");
+        int budget = readInt(sc);
+
+        System.out.print("Введи цену одной шоколадки: ");
+        int price = readInt(sc);
+
+        if (price <= 0) {
+            System.out.println("ОШИБКА: Цена должна быть больше нуля!");
+            return;
+        }
+        if (budget < 0) {
+            System.out.println("ОШИБКА: Бюджет не может быть отрицательным!");
+            return;
+        }
+
+        int result = countChocolates(budget, price);
+        System.out.println("Всего шоколадок: " + result);
+    }
+
+    // Безопасное чтение целого числа: не падает при вводе букв
+    private static int readInt(Scanner sc) {
+        while (!sc.hasNextInt()) {
+            System.out.print("Это не число, попробуй ещё: ");
+            sc.next(); // пропускаем некорректный ввод
+        }
+        return sc.nextInt();
+    }
+}
