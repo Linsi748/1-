@@ -1,0 +1,105 @@
+import java.util.Random;
+
+public class Main {
+
+    private static final int THREADS = 4;
+    private static final int SIZE = 1000;
+    private static final int CHUNK = SIZE / THREADS;
+
+    public static void main(String[] args) throws InterruptedException {
+        int[] numbers = generateNumbers(SIZE);
+
+        long startParal = System.nanoTime();
+        long sumParal = parallelSum(numbers);
+        long endParal = System.nanoTime();
+        long timeParal = endParal - startParal;
+
+        long startPosl = System.nanoTime();
+        long sumPosl = sequentialSum(numbers);
+        long endPosl = System.nanoTime();
+        long timePosl = endPosl - startPosl;
+
+        printResult("параллельно", sumParal, timeParal);
+        printResult("последовательно", sumPosl, timePosl);
+
+        compareSums(sumPosl, sumParal);
+        compareTimes(timeParal, timePosl);
+    }
+
+    // Генерация массива случайных чисел
+    private static int[] generateNumbers(int size) {
+        int[] numbers = new int[size];
+        Random random = new Random();
+        for (int i = 0; i < size; i++) {
+            numbers[i] = random.nextInt(1000);
+        }
+        return numbers;
+    }
+
+    // Параллельное суммирование: каждый поток считает свой диапазон
+    private static long parallelSum(int[] numbers) throws InterruptedException {
+        long[] partialSums = new long[THREADS]; // каждый поток пишет в свою ячейку — гонок нет
+        Thread[] threads = new Thread[THREADS];
+
+        for (int i = 0; i < THREADS; i++) {
+            final int index = i;
+            final int start = i * CHUNK;
+            final int end = start + CHUNK;
+
+            threads[i] = new Thread(() -> {
+                long partialSum = 0;
+                for (int j = start; j < end; j++) {
+                    partialSum += numbers[j];
+                }
+                partialSums[index] = partialSum;
+            });
+            threads[i].start();
+        }
+
+        for (Thread th : threads) {
+            th.join(); // ждём завершения каждого потока
+        }
+
+        long total = 0;
+        for (long p : partialSums) {
+            total += p;
+        }
+        return total;
+    }
+
+    // Последовательное суммирование
+    private static long sequentialSum(int[] numbers) {
+        long sum = 0;
+        for (int num : numbers) {
+            sum += num;
+        }
+        return sum;
+    }
+
+    // Вывод результата в едином формате
+    private static void printResult(String label, long sum, long timeNanos) {
+        System.out.println("Сумма (" + label + "): " + sum);
+        System.out.println("Время выполнения: " + timeNanos + " нс ("
+                + timeNanos / 1_000_000.0 + " мс)");
+    }
+
+    // Сравнение сумм
+    private static void compareSums(long sumPosl, long sumParal) {
+        if (sumPosl == sumParal) {
+            System.out.println("Суммы совпадают");
+        } else {
+            System.out.println("Суммы НЕ совпадают");
+        }
+    }
+
+    // Сравнение времени выполнения
+    private static void compareTimes(long timeParal, long timePosl) {
+        if (timeParal < timePosl) {
+            double times = (double) timePosl / timeParal;
+            System.out.println("Параллельно быстрее в " + times + " раз");
+        } else {
+            double times = (double) timeParal / timePosl;
+            System.out.println("Последовательно быстрее в " + times + " раз");
+        }
+    }
+}
