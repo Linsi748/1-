@@ -1,0 +1,147 @@
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.AsynchronousFileChannel;
+import java.nio.channels.CompletionHandler;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
+
+public class Main {
+    public static void main(String[] args) {
+        // 1. Создаем тестовый файл, чтобы было что копировать
+        Path source = Paths.get("source.txt");
+        Path destSync = Paths.get("dest_sync.txt");
+        Path destAsync = Paths.get("dest_async.txt");
+
+        try {
+            // Записываем что-то в исходный файл
+            Files.writeString(source, "Привет! Это тест NIO копирования. Строка 1.\nСтрока 2.");
+
+            System.out.println("Начинаем СИНХРОННОЕ копирование");
+            copySync(source, destSync);
+            System.out.println("Синхронное готово. Файл создан: " + destSync.toAbsolutePath());
+
+            System.out.println("\nНачинаем АСИНХРОННОЕ копирование");
+            copyAsync(source, destAsync).await(); // ждём завершения асинхронной операции
+            System.out.println("Асинхронное готово. Файл создан: " + destAsync.toAbsolutePath());
+
+        } catch (Exception e) {
+            System.err.println("ОШИБКА: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    // 1. СИНХРОННОЕ КОПИРОВАНИЕ — просто и понятно
+    public static void copySync(Path from, Path to) throws IOException {
+        // Открываем два канала: один на чтение, другой на запись
+        try (FileChannel in = FileChannel.open(from, StandardOpenOption.READ);
+             FileChannel out = FileChannel.open(to, StandardOpenOption.CREATE,
+                     StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
+
+            ByteBuffer buffer = ByteBuffer.allocate(8192); // Буфер на 8 КБ
+            int bytesRead;
+
+            // Читаем, пока не дойдем до конца файла (-1)
+            while ((bytesRead = in.read(buffer)) != -1) {
+                buffer.flip(); // Переключаем буфер на чтение
+
+                // Пока в буфере есть данные — пишем их в файл
+                while (buffer.hasRemaining()) {
+                    out.write(buffer);
+                }
+                buffer.clear(); // Очищаем буфер для следующего куска
+            }
+        }
+    }
+
+    // 2. АСИНХРОННОЕ КОПИРОВАНИЕ (копирует файл любого размера)
+    // Возвращает объект с методом await() — чтобы дождаться завершения.
+    public static AsyncCopyTask copyAsync(Path from, Path to) throws IOException {
+        AsynchronousFileChannel in = AsynchronousFileChannel.open(from, StandardOpenOption.READ);
+        AsynchronousFileChannel out = AsynchronousFileChannel.open(to, StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
+
+        AsyncCopyTask task = new AsyncCopyTask(in, out);
+        ByteBuffer buffer = ByteBuffer.allocate(8192);
+        readNextChunk(in, out, buffer, 0, task);
+        return task;
+    }
+
+    // Рекурсивно копирует файл кусками: читает с позиции position,
+    // пишет в ту же позицию, затем запускает следующий кусок.
+    private static void readNextChunk(AsynchronousFileChannel in, AsynchronousFileChannel out,
+                                      ByteBuffer buffer, long position, AsyncCopyTask task) {
+        // Асинхронное чтение: когда закончится — вызовется completed()
+        in.read(buffer, position, buffer, new CompletionHandler<Integer, ByteBuffer>() {
+            @Override
+            public void completed(Integer result, ByteBuffer buff) {
+                if (result == -1) {
+                    // Достигнут конец файла — закрываем каналы и выходим
+                    task.finish();
+                    return;
+                }
+
+                buff.flip(); // Переключаем буфер на чтение
+
+                // Асинхронная запись прочитанного куска
+                out.write(buff, position, buff, new CompletionHandler<Integer, ByteBuffer>() {
+                    @Override
+                    public void completed(Integer written, ByteBuffer b) {
+                        b.clear(); // Очищаем буфер
+                        // Читаем следующий кусок со сдвигом на количество прочитанных байт
+                        readNextChunk(in, out, b, position + result, task);
+                    }
+
+                    @Override
+                    public void failed(Throwable exc, ByteBuffer b) {
+                        task.fail(exc);
+                    }
+                });
+            }
+
+            @Override
+            public void failed(Throwable exc, ByteBuffer buff) {
+                task.fail(exc);
+            }
+        });
+    }
+
+    // Вспомогательный класс для ожидания завершения асинхронного копирования
+    public static class AsyncCopyTask {
+        private final AsynchronousFileChannel in;
+        private final AsynchronousFileChannel out;
+        private final CountDownLatch latch = new CountDownLatch(1);
+        private final AtomicReference<Throwable> error = new AtomicReference<>();
+
+        public AsyncCopyTask(AsynchronousFileChannel in, AsynchronousFileChannel out) {
+            this.in = in;
+            this.out = out;
+        }
+
+        void finish() {
+            try { in.close(); } catch (IOException ignored) {}
+            try { out.close(); } catch (IOException ignored) {}
+            latch.countDown();
+        }
+
+        void fail(Throwable exc) {
+            error.set(exc);
+            try { in.close(); } catch (IOException ignored) {}
+            try { out.close(); } catch (IOException ignored) {}
+            latch.countDown();
+        }
+
+        // Блокирует вызывающий поток, пока копирование не завершится
+        public void await() throws Exception {
+            latch.await();
+            Throwable t = error.get();
+            if (t != null) {
+                throw new Exception("Ошибка асинхронного копирования: " + t.getMessage(), t);
+            }
+        }
+    }
+}
