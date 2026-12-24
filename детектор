@@ -1,0 +1,86 @@
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+class FileTypeDetector {
+    // Список сигнатур известных форматов файлов
+    private static final Map<String, byte[]> TYPES = new LinkedHashMap<>();
+
+    static {
+        TYPES.put("mp3", new byte[]{0x49, 0x44, 0x33});                       // ID3
+        TYPES.put("png", new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47});          // ‰PNG
+        TYPES.put("gif", new byte[]{0x47, 0x49, 0x46});                       // GIF
+        TYPES.put("jpg", new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF});  // ÿØÿ
+    }
+
+    // Максимальная длина сигнатуры — столько байт и читаем
+    private static final int MAX_SIGNATURE_LENGTH = 4;
+
+    // Чтение первых байт файла (до MAX_SIGNATURE_LENGTH)
+    private static byte[] readHeader(String filePath) {
+        try (FileInputStream input = new FileInputStream(filePath)) {
+            byte[] header = new byte[MAX_SIGNATURE_LENGTH];
+            int count = input.read(header);
+            if (count <= 0) {
+                return null; // пустой файл или ошибка чтения
+            }
+            // Если прочитано меньше, чем размер буфера — обрезаем
+            if (count < header.length) {
+                byte[] trimmed = new byte[count];
+                System.arraycopy(header, 0, trimmed, 0, count);
+                return trimmed;
+            }
+            return header;
+        } catch (IOException e) {
+            System.out.println("Не удалось прочитать файл: " + filePath);
+            return null;
+        }
+    }
+
+    // Сравнение прочитанных байтов с сигнатурами
+    private static String compareHeaders(byte[] header) {
+        for (Map.Entry<String, byte[]> entry : TYPES.entrySet()) {
+            if (startsWith(header, entry.getValue())) {
+                return entry.getKey();
+            }
+        }
+        return "неизвестно";
+    }
+
+    // Проверяет, начинается ли header с указанной сигнатуры
+    private static boolean startsWith(byte[] header, byte[] signature) {
+        if (header.length < signature.length) {
+            return false;
+        }
+        for (int i = 0; i < signature.length; i++) {
+            if (header[i] != signature[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Определение формата файла
+    public static String detectFileType(String filePath) {
+        byte[] header = readHeader(filePath);
+        if (header == null) {
+            return "неизвестный тип";
+        }
+        return compareHeaders(header);
+    }
+
+    // Вывод названия файла и найденный формат
+    private static void showResult(String filePath) {
+        String fileType = detectFileType(filePath);
+        System.out.println("Тип файла " + filePath + ": " + fileType);
+    }
+
+    // Проверяем несколько файлов
+    public static void main(String[] args) {
+        showResult("CUPSIZE.XD");
+        showResult("RobloxScreenShot.png");
+        showResult("gloomy.gif");
+        showResult("bunny.jpg");
+    }
+}
