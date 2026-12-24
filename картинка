@@ -1,0 +1,70 @@
+import java.io.*;
+import java.net.URI;
+import java.net.URL;
+import java.util.Scanner;
+
+public class Main {
+
+    public static void main(String[] args) {
+        Scanner scanner = new Scanner(System.in);
+
+        System.out.println("СКАЧИВАНИЕ КАРТИНОК");
+
+        // Просим ссылку с клавиатуры
+        System.out.print("Вставь ссылку на картинку: ");
+        String url = scanner.nextLine().trim();
+
+        // Просим имя файла с расширением картинки
+        System.out.print("Как назвать файл? (например, image.jpg): ");
+        String fileName = scanner.nextLine().trim();
+
+        // Проверка на пустой ввод
+        if (url.isEmpty() || fileName.isEmpty()) {
+            System.out.println("ОШИБКА: Пустая ссылка или имя файла!");
+            return;
+        }
+
+        // Проверка корректности URL
+        try {
+            URI.create(url).toURL();
+        } catch (Exception e) {
+            System.out.println("ОШИБКА: Некорректная ссылка!");
+            return;
+        }
+
+        // Вызываем метод скачивания
+        try {
+            download(url, fileName);
+            System.out.println("\nГОТОВО! Картинка сохранена как: " + fileName);
+        } catch (Exception e) {
+            System.out.println("\nОШИБКА: " + e.getMessage());
+        }
+    }
+
+    // Метод из ЛР 6 "Качаем музыку" — переиспользуется без изменений логики:
+    // ему всё равно, что качать — музыку или картинку, он просто перекладывает байты.
+
+    public static void download(String urlString, String fileName) throws IOException {
+        URL url = URI.create(urlString).toURL();
+
+        // try-with-resources автоматически закрывает потоки
+        try (BufferedInputStream in = new BufferedInputStream(url.openStream());
+             FileOutputStream out = new FileOutputStream(fileName)) {
+
+            byte[] data = new byte[8192]; // Читаем по 8 КБ — быстрее
+            int count;
+            long total = 0;
+
+            System.out.println("Качаю...");
+
+            while ((count = in.read(data)) != -1) {
+                out.write(data, 0, count);
+                total += count;
+
+                // Показываем прогресс в КБ
+                System.out.print("\rСкачано: " + (total / 1024) + " КБ");
+            }
+            System.out.println(); // Перенос строки после окончания загрузки
+        }
+    }
+}
